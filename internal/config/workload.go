@@ -34,6 +34,11 @@ func LoadWorkloadConfig(path string) (*WorkloadConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+
 	return &config, nil
 }
 

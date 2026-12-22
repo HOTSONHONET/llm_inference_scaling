@@ -28,12 +28,17 @@ func LoadModelConfig(path string) (*ModelConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+
 	return &config, nil
 }
 
 func (config *ModelConfig) Validate() error {
 	if len(config.ModelID) == 0 {
-		return fmt.Errorf("ModelID should be empty")
+		return fmt.Errorf("ModelID should not be empty")
 	}
 
 	if len(config.Revision) == 0 {
@@ -46,7 +51,7 @@ func (config *ModelConfig) Validate() error {
 	}
 
 	valid_dtypes := []string{"bfloat16", "float", "float16", "float32"}
-	if !slices.Contains(valid_dtypes, config.Device) {
+	if !slices.Contains(valid_dtypes, config.Dtype) {
 		return fmt.Errorf("Invalid dtype input, please choose between %v", valid_dtypes)
 	}
 
