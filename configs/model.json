@@ -1,0 +1,14 @@
+{
+  "model_id": "Qwen/Qwen3-4B",
+  "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+  "dtype": "bfloat16",
+  "max_model_len": 2048,
+  "enable_thinking": false,
+  "synthetic_generation": {
+    "temperature": 0.0,
+    "ignore_eos": true,
+    "n": 1
+  },
+  "prefix_cache": false,
+  "full_response_cache": false
+}

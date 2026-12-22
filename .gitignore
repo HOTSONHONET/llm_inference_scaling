@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+# Go build outputs
+/bin/
+*.exe
+*.test
+# Local configuration, credentials and model weights
+.env
+.env.*
+!.env.example
+*.safetensors
+*.gguf
+/models/
+# Generated fixtures and large benchmark telemetry
+/fixtures/
+/results/raw/
+/results/runs/
+*.log
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

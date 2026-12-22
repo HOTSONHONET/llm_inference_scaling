@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "seed": 42,
+  "profiles": {
+    "short": {"input_tokens": 256, "output_tokens": 32},
+    "medium": {"input_tokens": 512, "output_tokens": 64},
+    "long": {"input_tokens": 1024, "output_tokens": 128}
+  }
+}

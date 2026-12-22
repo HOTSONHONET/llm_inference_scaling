@@ -1,0 +1,2 @@
+# Tokenizer generation only; model weights and PyTorch are not needed here.
+transformers==4.57.1

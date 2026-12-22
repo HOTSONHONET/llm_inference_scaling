@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "run_id": null,
+  "git_commit": null,
+  "hosts": {
+    "inference": "Beast",
+    "clients": ["Legion", "Acer"]
+  },
+  "hardware": {
+    "gpu": "RTX 5070 Ti",
+    "driver_version": null,
+    "cuda_version": null
+  },
+  "software": {
+    "os": null,
+    "python": null,
+    "torch": null,
+    "engine": null,
+    "engine_version": null,
+    "tokenizer_version": null,
+    "go_version": null
+  },
+  "model": {
+    "id": "Qwen/Qwen3-4B",
+    "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "dtype": "bfloat16",
+    "max_model_len": 2048,
+    "engine_settings": {}
+  },
+  "workload": {
+    "name": "short",
+    "input_tokens": 256,
+    "output_tokens": 32,
+    "seed": 42,
+    "fixture_sha256": null,
+    "generation_settings": {},
+    "prefix_cache": false,
+    "full_response_cache": false
+  },
+  "load": {
+    "mode": "closed",
+    "concurrency": 1,
+    "offered_rps": null,
+    "request_count": 100,
+    "warmup_count": null,
+    "client_id_ranges": []
+  },
+  "measurement": {
+    "start_utc": null,
+    "end_utc": null,
+    "elapsed_seconds": null,
+    "outcome": "not_run",
+    "offered": null,
+    "sent_attempts": null,
+    "unique_successes": null,
+    "failures": null,
+    "dropped": null,
+    "slo_goodput_rps": null,
+    "output_tokens": null,
+    "input_tokens": null
+  },
+  "notes": "Template only. Null values are unknown and must be filled from measurements; never publish them as results."
+}
