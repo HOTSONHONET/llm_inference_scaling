@@ -1,0 +1,9 @@
+{
+    "model_id": "Qwen/Qwen3-4B",
+    "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "device": "cuda",
+    "dtype": "bfloat16",
+    "max_model_len": 2048,
+    "quantization": null,
+    "enable_thinking": false
+}

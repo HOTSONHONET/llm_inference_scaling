@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Model weights
+/models/
+/checkpoints/
+*.safetensors
+*.gguf
+
+# Generated benchmark datasets
+/fixtures/
+/data/generated/
+
+# Raw benchmark results
+/results/raw/
+/results/runs/
+*.log
+
+# Profiling files
+*.prof
+*.pprof
+*.nsys-rep
+*.ncu-rep
+
+# IDE
+.vscode/
+.idea/
+
+# Operating systems
+.DS_Store
+Thumbs.db
