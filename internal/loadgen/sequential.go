@@ -17,6 +17,18 @@ func RunSequential(
 	config BenchmarkConfig,
 ) (*BenchmarkResult, error) {
 
+	if config.Concurrency <= 0 {
+		return nil, fmt.Errorf("concurrency must be greater than zero")
+	}
+
+	if config.TotalRequests <= 0 {
+		return nil, fmt.Errorf("total requests must be greater than zero")
+	}
+
+	if config.WarmupRequests < 0 {
+		return nil, fmt.Errorf("warmup requests cannot be negative")
+	}
+
 	// Performing warm-up requests
 	for range config.WarmupRequests {
 		_, err := inferenceClient.Generate(ctx, request)
