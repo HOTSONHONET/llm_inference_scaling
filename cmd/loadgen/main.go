@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/HOTSONHONET/llm_inference_scaling/internal/client"
+	"github.com/HOTSONHONET/llm_inference_scaling/internal/loadgen"
 )
 
 func main() {
@@ -16,7 +17,7 @@ func main() {
 	)
 
 	ctx := context.Background()
-	response, err := inference_client.Generate(ctx, client.PredictRequest{
+	request := client.PredictRequest{
 		Model: "Qwen/Qwen3-4B",
 		Messages: []client.RoleBasedPrompt{
 			{
@@ -26,10 +27,23 @@ func main() {
 		},
 		MaxTokens: 32,
 		Stream:    false,
-	})
+	}
+
+	benchmarkConfig := loadgen.BenchmarkConfig{
+		TotalRequests:  100,
+		WarmupRequests: 10,
+		Concurrency:    1,
+	}
+
+	sequentialBencmarkRes, err := loadgen.RunSequential(
+		ctx,
+		inference_client,
+		request,
+		benchmarkConfig,
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	fmt.Println(response)
+	fmt.Println(sequentialBencmarkRes)
 }
