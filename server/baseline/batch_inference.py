@@ -3,14 +3,15 @@ import time
 from pathlib import Path
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM, GenerationConfig
-from argparse import ArgumentParser
-
 from fastapi import FastAPI, Request, HTTPException
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pydantic import BaseModel
 import uvicorn
-from threading import Lock
+import asyncio
+from dataclasses import dataclass
 
+
+########## Config ##########
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
 DTYPES = {
@@ -21,6 +22,7 @@ DTYPES = {
 }
 
 
+########## Helper functions ##########
 def load_config(path: Path) -> dict:
     with open(path, "r") as file:
         return json.load(file)
@@ -47,6 +49,11 @@ def load_model(config: dict):
         revision=revision,
     )
 
+    tokenizer.padding_side = "left"
+
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
         revision=revision,
@@ -60,7 +67,7 @@ def load_model(config: dict):
 def generate_batch(
     model,
     tokenizer,
-    prompt: str,
+    prompts: list[str],
     model_config: dict,
     workload_config: dict,
     max_new_tokens: int | None = None,
@@ -72,21 +79,26 @@ def generate_batch(
     if max_new_tokens <= 0:
         raise ValueError("max_new_tokens must be positive")
 
-    messages = [
-        {
-            "role": "user",
-            "content": prompt,
-        }
-    ]
+    texts = []
+    for prompt in prompts:
+        messages = [
+            {
+                "role": "user",
+                "content": prompt,
+            }
+        ]
 
-    text = tokenizer.apply_chat_template(
-        messages,
-        tokenize=False,
-        add_generation_prompt=True,
-        enable_thinking=model_config["enable_thinking"],
-    )
+        text = tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=model_config["enable_thinking"],
+        )
+        texts.append(text)
+
     inputs = tokenizer(
-        text,
+        texts,
+        padding=True,
         return_tensors="pt",
         add_special_tokens=False,
     ).to(model.device)
@@ -123,78 +135,59 @@ def generate_batch(
         torch.cuda.synchronize(model.device)
 
     elapsed = time.perf_counter() - start
-    generated_ids = outputs[0, input_tokens:]
-    output_tokens = generated_ids.shape[0]
-    response = tokenizer.decode(
-        generated_ids,
-        skip_special_tokens=True,
-    )
 
-    print("\nResponse:")
-    print(response)
+    padded_width = inputs["input_ids"].shape[1]
+    input_lengths = inputs["attention_mask"].sum(dim=1).tolist()
 
-    print("\n--- Inference Statistics ---")
-    print(f"Input tokens:       {input_tokens}")
-    print(f"Output tokens:      {output_tokens}")
+    generated_ids = outputs[:, padded_width:]
+    generated_tokens = generated_ids.tolist()
+
+    responses = tokenizer.batch_decode(generated_tokens, skip_special_tokens=True)
+
+    eos_ids = generation_config.eos_token_id
+
+    if isinstance(eos_ids, int):
+        eos_ids = [eos_ids]
+
+    eos_ids = set(eos_ids or [])
+
+    results = []
+    for i, response in enumerate(responses):
+        output_tokens = len(generated_tokens[i])
+
+        # Exclude padding after the first generated EOS token
+        for j, token in enumerate(generated_tokens[i]):
+            if token in eos_ids:
+                output_tokens = j + 1
+                break
+
+        results.append(
+            {
+                "response": response,
+                "input_tokens": input_lengths[i],
+                "output_tokens": output_tokens,
+                "elapsed": elapsed,
+            }
+        )
+
+    total_input_tokens = sum(input_lengths)
+    total_output_tokens = sum(r["output_tokens"] for r in results)
+
+    print("\n--- Batch Inference Statistics ---")
+    print(f"Batch size:         {len(prompts)}")
+    print(f"Input tokens:       {total_input_tokens}")
+    print(f"Output tokens:      {total_output_tokens}")
     print(f"Inference time:    {elapsed:.4f} seconds")
-    print(f"Output throughput: {output_tokens / elapsed:.2f} tokens/s")
+    print(f"Output throughput: {total_output_tokens / elapsed:.2f} tokens/s")
 
     if model.device.type == "cuda":
         peak_vram = torch.cuda.max_memory_allocated(model.device) / 1024**3
         print(f"Peak allocated:    {peak_vram:.2f} GiB")
 
-    return {
-        "response": response,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "elapsed": elapsed,
-    }
+    return results
 
 
-def main():
-    model_config = load_config(ROOT_DIR / "configs/model.json")
-
-    workload_config = load_config(ROOT_DIR / "configs/workloads.json")
-
-    model, tokenizer = load_model(model_config)
-
-    # Warm-up requests
-    for _ in range(3):
-        generate_batch(
-            model,
-            tokenizer,
-            prompt="Describe dark triad",
-            model_config=model_config,
-            workload_config=workload_config,
-        )
-
-    inference_runs = []
-    for _ in range(10):
-        inference_runs.append(
-            generate_batch(
-                model,
-                tokenizer,
-                prompt="What is the difference between triton and cuda and webgl",
-                model_config=model_config,
-                workload_config=workload_config,
-            )
-        )
-
-    total_output_tokens = sum(d["output_tokens"] for d in inference_runs)
-
-    total_elapsed = sum(d["elapsed"] for d in inference_runs)
-
-    throughput = total_output_tokens / total_elapsed
-
-    print("\n--- Aggregate Benchmark ---")
-    print(f"Total requests:     {len(inference_runs)}")
-    print(f"Total output tokens: {total_output_tokens}")
-    print(f"Total inference time: {total_elapsed:.4f} s")
-    print(f"Output throughput:  {throughput:.2f} tokens/s")
-    print(f"Request throughput: {len(inference_runs) / total_elapsed:.2f} req/s")
-    print(f"Average latency:    {total_elapsed / len(inference_runs):.4f} s")
-
-
+########## Schema ##########
 class RoleBasedPrompt(BaseModel):
     role: str
     content: str
@@ -207,22 +200,73 @@ class PredictRequest(BaseModel):
     stream: bool
 
 
-inference_lock = Lock()
+@dataclass
+class PendingRequest:
+    prompt: str
+    max_tokens: int
+    future: asyncio.Future
 
 
+########## Batch generator ##########
+async def collect_batch(
+    queue: asyncio.Queue,
+    batch_size: int,
+    max_wait_ms: float,
+):
+    first_request = await queue.get()
+    batch = [first_request]
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max_wait_ms / 1000  # in seconds
+
+    while len(batch) < batch_size:
+        remaining = deadline - loop.time()
+
+        if remaining <= 0:
+            break
+
+        try:
+            pending = await asyncio.wait_for(
+                queue.get(),
+                timeout=remaining,
+            )
+            batch.append(pending)
+        except asyncio.TimeoutError:
+            break
+
+    return batch
+
+
+########## Factory ##########
 def factory(batch_size: int):
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.model_config = load_config(ROOT_DIR / "configs/model.json")
+
         app.state.workload_config = load_config(ROOT_DIR / "configs/workloads.json")
+
         app.state.model, app.state.tokenizer = load_model(app.state.model_config)
 
+        app.state.queue = asyncio.Queue()
+
+        worker = asyncio.create_task(batch_worker())
+
         print("[INFO] Model and tokenizer loaded")
+        print(f"[INFO] Batch size: {batch_size}")
 
-        yield
+        try:
+            yield
+        finally:
+            worker.cancel()
 
-        del app.state.model
-        del app.state.tokenizer
+            with suppress(asyncio.CancelledError):
+                await worker
+
+            del app.state.model
+            del app.state.tokenizer
 
     app = FastAPI(lifespan=lifespan)
 
@@ -231,9 +275,10 @@ def factory(batch_size: int):
         return "I am alive"
 
     @app.post("/v1/chat/completions")
-    def predict(body: PredictRequest, request: Request):
+    async def predict(body: PredictRequest, request: Request):
         state = request.app.state
 
+        # Validating requests
         if body.model != state.model_config["model_id"]:
             raise HTTPException(400, "Unsupported model")
 
@@ -243,20 +288,60 @@ def factory(batch_size: int):
         if len(body.messages) != 1 or body.messages[0].role != "user":
             raise HTTPException(400, "Expected a single user message")
 
-        try:
-            with inference_lock:
-                result = generate_batch(
-                    model=state.model,
-                    tokenizer=state.tokenizer,
-                    prompt=body.messages[0].content,
-                    model_config=state.model_config,
-                    workload_config=state.workload_config,
-                    max_new_tokens=body.max_tokens,
-                )
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
+        if body.max_tokens <= 0:
+            raise HTTPException(400, "max_tokens must be positive")
 
-        return result
+        future = asyncio.get_running_loop().create_future()
+
+        pending = PendingRequest(
+            prompt=body.messages[0].content,
+            max_tokens=body.max_tokens,
+            future=future,
+        )
+        await state.queue.put(pending)
+        return await future
+
+    async def batch_worker():
+        state = app.state
+
+        while True:
+            batch = await collect_batch(
+                queue=state.queue,
+                batch_size=batch_size,
+                max_wait_ms=10,
+            )
+
+            # Group requests by maximum output length
+            groups = {}
+
+            for pending in batch:
+                groups.setdefault(pending.max_tokens, []).append(pending)
+
+            for max_tokens, group in groups.items():
+                prompts = [pending.prompt for pending in group]
+
+                try:
+                    results = await asyncio.to_thread(
+                        generate_batch,
+                        state.model,
+                        state.tokenizer,
+                        prompts,
+                        state.model_config,
+                        state.workload_config,
+                        max_tokens,
+                    )
+
+                    for pending, result in zip(group, results):
+                        if not pending.future.done():
+                            pending.future.set_result(result)
+
+                except Exception as exc:
+                    print(f"[ERROR] Batch inference failed: {exc}")
+                    for pending in group:
+                        if not pending.future.done():
+                            pending.future.set_exception(
+                                HTTPException(500, "Batch inference failed")
+                            )
 
     return app
 
@@ -264,7 +349,14 @@ def factory(batch_size: int):
 if __name__ == "__main__":
     from argparse import ArgumentParser
 
-    parser = ArgumentParser("--batch-size")
+    parser = ArgumentParser()
+
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=1,
+    )
+
     args = parser.parse_args()
 
     app = factory(batch_size=args.batch_size)
